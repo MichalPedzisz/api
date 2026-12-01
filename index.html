@@ -1,0 +1,2111 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Obserwatorium — Interaktywna Mapa Nieba i Warunki Astronomiczne</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* =====================================================================
+       STYL OBSERWATORIUM — CIEMNY MOTYW ASTRONOMICZNY
+       ===================================================================== */
+    :root {
+      --bg-deep: #070b14;
+      --bg-card: rgba(15, 23, 42, 0.72);
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --accent-cyan: #38bdf8;
+      --accent-gold: #fbbf24;
+      --accent-purple: #a78bfa;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: var(--bg-deep);
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 88% 12%, rgba(167, 139, 250, 0.08) 0%, transparent 42%),
+        radial-gradient(circle at 50% 95%, rgba(251, 191, 36, 0.04) 0%, transparent 45%);
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .font-mono-astro {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    .glass-card {
+      background: var(--bg-card);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      border-radius: 1rem;
+      box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Niestandardowy suwak */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(51, 65, 85, 0.75);
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #0f172a;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+    }
+
+    /* Pasek przewijania dla tabeli */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.45);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.6);
+    }
+
+    /* Animacja ładowania (skeleton / pulse) */
+    @keyframes astroPulse {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 1; }
+    }
+    .loading-pulse {
+      animation: astroPulse 1.4s ease-in-out infinite;
+    }
+
+    .sky-canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 620px;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    /* Sortowalne nagłówki tabeli */
+    th.sortable {
+      cursor: pointer;
+      user-select: none;
+      transition: color 0.15s ease;
+    }
+    th.sortable:hover {
+      color: #38bdf8;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-sky-500/30 selection:text-sky-200">
+
+  <!-- =====================================================================
+       NAGŁÓWEK + STATUS API + SYMULACJA BŁĘDU
+       ===================================================================== -->
+  <header class="border-b border-slate-800/80 bg-slate-950/70 backdrop-blur-md sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 via-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+          <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="9" stroke-dasharray="3 2"></circle>
+            <path d="M12 3v3M12 18v3M3 12h3M18 12h3"></path>
+            <circle cx="12" cy="12" r="2.2" fill="currentColor"></circle>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-100 leading-tight">
+            Obserwatorium Nieba
+          </h1>
+          <p class="text-xs text-slate-400">
+            Interaktywna mapa nieba i warunki astronomiczne • Publiczne API
+          </p>
+        </div>
+      </div>
+
+      <!-- Pasek statusu połączeń API -->
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-800" title="Open-Meteo Forecast API">
+          <span id="dot-meteo" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span class="text-slate-300">Open-Meteo</span>
+        </div>
+        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-800" title="Sunrise-Sunset API">
+          <span id="dot-sun" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span class="text-slate-300">Sunrise-Sunset</span>
+        </div>
+        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-800" title="Where The ISS At? API">
+          <span id="dot-iss" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span class="text-slate-300">ISS API</span>
+        </div>
+        <span id="last-sync" class="font-mono-astro text-slate-400 hidden sm:inline px-1">
+          Aktualizacja: —
+        </span>
+
+        <!-- Dyskretny przycisk symulacji błędu API -->
+        <button id="btn-sim-error" type="button"
+          class="ml-1 px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 font-medium transition cursor-pointer"
+          title="Wymuś błędny adres API, aby przetestować obsługę błędów i odzyskiwanie danych">
+          Symuluj błąd API
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+
+    <!-- =====================================================================
+         BANER BŁĘDÓW API (UKRYTY GDY WSZYSTKO DZIAŁA)
+         ===================================================================== -->
+    <div id="error-banner" class="hidden rounded-2xl border border-rose-500/50 bg-rose-950/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start gap-3">
+        <div class="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0 mt-0.5 font-bold">!</div>
+        <div>
+          <h2 class="text-sm font-bold text-rose-200">Błąd pobierania danych z publicznego API</h2>
+          <ul id="error-list" class="text-xs text-rose-200/90 mt-1 space-y-0.5 list-disc list-inside"></ul>
+        </div>
+      </div>
+      <button id="btn-retry-api" type="button"
+        class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold text-xs shrink-0 transition cursor-pointer">
+        ↻ Spróbuj ponownie
+      </button>
+    </div>
+
+    <!-- =====================================================================
+         PASEK LOKALIZACJI, WYSZUKIWARKI I CZASU OBSERWACJI
+         ===================================================================== -->
+    <section class="glass-card p-4 space-y-3">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+        <!-- Wyszukiwarka miast (Open-Meteo Geocoding API) -->
+        <div class="lg:col-span-5 relative">
+          <label for="city-search" class="block text-xs font-semibold text-slate-400 mb-1">
+            Lokalizacja obserwatora (Open-Meteo Geocoding)
+          </label>
+          <div class="flex gap-2">
+            <div class="relative flex-1">
+              <input id="city-search" type="text" autocomplete="off"
+                placeholder="Wpisz miasto, np. Kraków, Teneryfa, Tokio..."
+                class="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400">
+              <div id="search-results"
+                class="hidden absolute left-0 right-0 top-full mt-1.5 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden divide-y divide-slate-800">
+              </div>
+            </div>
+            <button id="btn-gps" type="button"
+              class="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 text-xs font-semibold whitespace-nowrap transition cursor-pointer"
+              title="Użyj GPS przeglądarki">
+              📍 GPS
+            </button>
+          </div>
+        </div>
+
+        <!-- Data obserwacji -->
+        <div class="lg:col-span-2">
+          <label for="date-input" class="block text-xs font-semibold text-slate-400 mb-1">
+            Data obserwacji
+          </label>
+          <input id="date-input" type="date"
+            class="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-3 py-2 text-sm text-slate-100 font-mono-astro focus:outline-none focus:border-sky-400">
+        </div>
+
+        <!-- Suwak godziny + Teraz + Play/Pauza -->
+        <div class="lg:col-span-5">
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="font-semibold text-slate-400">Godzina obserwacji (czas lokalny)</span>
+            <span id="time-display" class="font-mono-astro font-bold text-sky-300">22:00</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="time-slider" type="range" min="0" max="1435" step="5" value="1320" class="flex-1">
+            <button id="btn-now" type="button"
+              class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer">
+              Teraz
+            </button>
+            <button id="btn-play" type="button"
+              class="px-2.5 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-xs font-semibold text-indigo-200 transition cursor-pointer min-w-[74px]">
+              ▶ Play
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Przyciski szybkiego wyboru lokalizacji + współrzędne -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs text-slate-500 mr-1">Szybki wybór:</span>
+          <button data-preset="wroclaw" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/80 text-xs text-slate-200 transition cursor-pointer">Wrocław</button>
+          <button data-preset="warszawa" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/80 text-xs text-slate-200 transition cursor-pointer">Warszawa</button>
+          <button data-preset="bieszczady" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/80 text-xs text-slate-200 transition cursor-pointer">Bieszczady (Park Nieba)</button>
+          <button data-preset="paranal" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/80 text-xs text-slate-200 transition cursor-pointer">Paranal (Chile)</button>
+          <button data-preset="maunakea" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 border border-slate-700/80 text-xs text-slate-200 transition cursor-pointer">Mauna Kea (Hawaje)</button>
+        </div>
+        <div id="active-loc-badge" class="text-xs font-mono-astro text-sky-300 bg-sky-950/50 border border-sky-500/30 px-3 py-1 rounded-lg">
+          Wrocław • 51.1079°N, 17.0385°E
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         GŁÓWNY UKŁAD 2-KOLUMNOWY: MAPA NIEBA + PANEL WARUNKÓW I INSPEKTORA
+         ===================================================================== -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- LEWA KOLUMNA: INTERAKTYWNA MAPA NIEBA -->
+      <section class="lg:col-span-7 glass-card p-4 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-100">Interaktywna Mapa Nieba (Alt-Az)</h2>
+            <p class="text-xs text-slate-400">
+              Zenit w środku (90°), horyzont na obwodzie (0°). Orientacja patrząc w górę: <span class="text-sky-300 font-semibold">N góra, E lewo</span>.
+            </p>
+          </div>
+          <div id="lst-badge" class="font-mono-astro text-xs text-amber-300 bg-amber-950/40 border border-amber-500/30 px-2.5 py-1 rounded-lg">
+            LST: —
+          </div>
+        </div>
+
+        <!-- Przełączniki warstw -->
+        <div class="flex flex-wrap gap-2 mb-3 text-xs">
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer select-none">
+            <input type="checkbox" id="layer-constellations" checked class="accent-sky-400"> Gwiazdozbiory
+          </label>
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer select-none">
+            <input type="checkbox" id="layer-labels" checked class="accent-sky-400"> Etykiety
+          </label>
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer select-none">
+            <input type="checkbox" id="layer-grid" checked class="accent-sky-400"> Siatka Alt/Az
+          </label>
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer select-none">
+            <input type="checkbox" id="layer-messier" checked class="accent-purple-400"> Messier (DSO)
+          </label>
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer select-none">
+            <input type="checkbox" id="layer-ecliptic" checked class="accent-amber-400"> Ekliptyka
+          </label>
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer select-none">
+            <input type="checkbox" id="layer-clouds" checked class="accent-slate-400"> Poświata chmur
+          </label>
+        </div>
+
+        <!-- Canvas Mapy Nieba -->
+        <div class="sky-canvas-wrap">
+          <canvas id="sky-canvas" class="w-full h-full rounded-full cursor-crosshair"></canvas>
+        </div>
+
+        <!-- Legenda mapy -->
+        <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 mt-3 text-xs text-slate-400">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>Planety / Słońce / Księżyc</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-200"></span>Gwiazdy</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm border border-purple-400"></span>Obiekty Messiera</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>Satelita ISS</span>
+        </div>
+      </section>
+
+      <!-- PRAWA KOLUMNA: INSPEKTOR + WARUNKI + NOC ASTRONOMICZNA + ISS -->
+      <div class="lg:col-span-5 space-y-4">
+
+        <!-- 1. INSPEKTOR OBIEKTU -->
+        <section class="glass-card p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Inspektor obiektu</h2>
+            <span id="insp-badge" class="text-xs px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-semibold">Wybierz na mapie</span>
+          </div>
+          <div id="inspector-content" class="text-sm">
+            <p class="text-slate-400 text-xs">
+              Najedź kursorem lub kliknij dowolną gwiazdę, planetę, obiekt Messiera lub stację ISS na mapie nieba (albo wiersz w tabeli poniżej), aby zobaczyć szczegóły.
+            </p>
+          </div>
+        </section>
+
+        <!-- 2. INDEKS WARUNKÓW OBSERWACYJNYCH (OPEN-METEO) -->
+        <section class="glass-card p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Warunki obserwacji (Open-Meteo)</h2>
+            <span id="meteo-hour-label" class="font-mono-astro text-xs text-slate-400">—</span>
+          </div>
+          <div id="meteo-content">
+            <div class="loading-pulse h-20 rounded-xl bg-slate-800/60"></div>
+          </div>
+        </section>
+
+        <!-- 3. NOC ASTRONOMICZNA I ZMIERZCHY (SUNRISE-SUNSET API) + KSIĘŻYC -->
+        <section class="glass-card p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Noc astronomiczna i Księżyc</h2>
+            <span id="moon-phase-badge" class="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-semibold">—</span>
+          </div>
+          <div id="sun-content">
+            <div class="loading-pulse h-20 rounded-xl bg-slate-800/60"></div>
+          </div>
+        </section>
+
+        <!-- 4. STACJA KOSMICZNA ISS NA ŻYWO -->
+        <section class="glass-card p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Stacja Kosmiczna ISS (na żywo)</h2>
+            <button id="btn-refresh-iss" type="button"
+              class="text-xs px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-300 font-semibold transition cursor-pointer">
+              ↻ Odśwież ISS
+            </button>
+          </div>
+          <div id="iss-content">
+            <div class="loading-pulse h-16 rounded-xl bg-slate-800/60"></div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         SEKCJA WYKRESÓW (CANVAS 2D Z ZAKŁADKAMI I TOOLTIPAMI)
+         ===================================================================== -->
+    <section class="glass-card p-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div class="flex items-center gap-2">
+          <button id="tab-chart-weather" type="button"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-sky-500/20 border border-sky-400/50 text-sky-200 transition cursor-pointer">
+            Warunki obserwacji (24h)
+          </button>
+          <button id="tab-chart-altitude" type="button"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-900/70 border border-slate-700/80 text-slate-400 hover:text-slate-200 transition cursor-pointer">
+            Wysokość obiektów (24h)
+          </button>
+        </div>
+        <div id="chart-legend" class="flex flex-wrap items-center gap-3 text-xs text-slate-400"></div>
+      </div>
+
+      <div class="relative w-full h-64 sm:h-72">
+        <canvas id="main-chart" class="w-full h-full"></canvas>
+        <div id="chart-tooltip"
+          class="hidden pointer-events-none absolute z-30 rounded-xl bg-slate-950/95 border border-slate-700 px-3 py-2 text-xs shadow-2xl min-w-[175px]">
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         INTERAKTYWNA TABELA OBIEKTÓW I FILTRY
+         ===================================================================== -->
+    <section class="glass-card p-4 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-100">Katalog obiektów niebieskich</h2>
+          <p class="text-xs text-slate-400">Kliknij wiersz, aby podświetlić obiekt na mapie nieba i otworzyć jego szczegóły.</p>
+        </div>
+        <span id="table-count" class="font-mono-astro text-xs text-slate-400">Obiektów: 0</span>
+      </div>
+
+      <!-- Panel filtrów -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 p-3 rounded-xl bg-slate-900/70 border border-slate-800/80">
+        <!-- Kategoria -->
+        <div class="lg:col-span-3">
+          <label for="filter-category" class="block text-xs text-slate-400 mb-1">Kategoria</label>
+          <select id="filter-category"
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-400">
+            <option value="all">Wszystkie kategorie</option>
+            <option value="planet">Planety, Słońce i Księżyc</option>
+            <option value="star">Gwiazdy</option>
+            <option value="messier">Obiekty Messiera (DSO)</option>
+            <option value="iss">Satelita ISS</option>
+          </select>
+        </div>
+
+        <!-- Widoczność -->
+        <div class="lg:col-span-2">
+          <label for="filter-visibility" class="block text-xs text-slate-400 mb-1">Widoczność</label>
+          <select id="filter-visibility"
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-400">
+            <option value="above">Nad horyzontem (&gt; 0°)</option>
+            <option value="all">Wszystkie</option>
+          </select>
+        </div>
+
+        <!-- Suwak jasności granicznej -->
+        <div class="lg:col-span-3">
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-400">Jasność graniczna:</span>
+            <span id="mag-label" class="font-mono-astro text-amber-300 font-semibold">≤ 9.0 mag (Lornetka)</span>
+          </div>
+          <input id="filter-mag" type="range" min="0" max="9" step="0.5" value="9" class="w-full">
+        </div>
+
+        <!-- Wyszukiwanie tekstowe -->
+        <div class="lg:col-span-3">
+          <label for="filter-search" class="block text-xs text-slate-400 mb-1">Szukaj (nazwa / gwiazdozbiór)</label>
+          <input id="filter-search" type="text" placeholder="np. Orion, Jowisz, M31..."
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-400">
+        </div>
+
+        <!-- Reset -->
+        <div class="lg:col-span-1 flex items-end">
+          <button id="btn-reset-filters" type="button"
+            class="w-full py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-300 transition cursor-pointer">
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Tabela obiektów -->
+      <div class="overflow-x-auto max-h-[420px] rounded-xl border border-slate-800/90">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-900/95 text-slate-400 uppercase tracking-wider sticky top-0 z-10">
+            <tr>
+              <th class="sortable px-3 py-2.5" data-sort="name">Obiekt <span class="sort-ind"></span></th>
+              <th class="sortable px-3 py-2.5" data-sort="categoryLabel">Kategoria <span class="sort-ind"></span></th>
+              <th class="sortable px-3 py-2.5" data-sort="constellation">Gwiazdozbiór <span class="sort-ind"></span></th>
+              <th class="sortable px-3 py-2.5" data-sort="mag">Magnitudo <span class="sort-ind"></span></th>
+              <th class="sortable px-3 py-2.5" data-sort="alt">Wysokość (Alt) <span class="sort-ind"></span></th>
+              <th class="sortable px-3 py-2.5" data-sort="az">Azymut (Az) <span class="sort-ind"></span></th>
+              <th class="sortable px-3 py-2.5" data-sort="visible">Widoczność <span class="sort-ind"></span></th>
+            </tr>
+          </thead>
+          <tbody id="objects-tbody" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="max-w-7xl mx-auto px-4 py-6 text-center text-xs text-slate-500 border-t border-slate-900">
+    Dane w czasie rzeczywistym: Open-Meteo (Geocoding &amp; Forecast), Sunrise-Sunset.org, WhereTheISS.at • Obliczenia pozycji ciał niebieskich: model J2000/Meeus w przeglądarce.
+  </footer>
+
+  <script>
+    /* =========================================================================
+       1. KATALOGI ASTRONOMICZNE (68 GWIAZD, 14 GWIAZDOZBIORÓW, 12 MESSIERÓW)
+       ========================================================================= */
+    const SPECTRAL_COLORS = {
+      O: '#9bb0ff', B: '#aabfff', A: '#cad7ff',
+      F: '#f8f7ff', G: '#fff4ea', K: '#ffd2a1', M: '#ffcc6f'
+    };
+
+    // [id, nazwa, gwiazdozbiór, RA (h), Dec (deg), mag, typ widmowy]
+    const STARS_RAW = [
+      // Wielka Niedźwiedzica (UMa)
+      ['dubhe', 'Dubhe', 'Wielka Niedźwiedzica', 11.062, 61.751, 1.79, 'K'],
+      ['merak', 'Merak', 'Wielka Niedźwiedzica', 11.031, 56.382, 2.37, 'A'],
+      ['phecda', 'Phecda', 'Wielka Niedźwiedzica', 11.897, 53.695, 2.44, 'A'],
+      ['megrez', 'Megrez', 'Wielka Niedźwiedzica', 12.257, 57.033, 3.31, 'A'],
+      ['alioth', 'Alioth', 'Wielka Niedźwiedzica', 12.900, 55.960, 1.77, 'A'],
+      ['mizar', 'Mizar', 'Wielka Niedźwiedzica', 13.399, 54.925, 2.27, 'A'],
+      ['alkaid', 'Alkaid', 'Wielka Niedźwiedzica', 13.792, 49.313, 1.86, 'B'],
+      // Mała Niedźwiedzica (UMi)
+      ['polaris', 'Gwiazda Polarna (Polaris)', 'Mała Niedźwiedzica', 2.530, 89.264, 1.98, 'F'],
+      ['yildun', 'Yildun', 'Mała Niedźwiedzica', 17.537, 86.586, 4.35, 'A'],
+      ['eps_umi', 'Epsilon UMi', 'Mała Niedźwiedzica', 16.766, 82.037, 4.21, 'G'],
+      ['zeta_umi', 'Zeta UMi', 'Mała Niedźwiedzica', 15.734, 77.794, 4.32, 'A'],
+      ['kochab', 'Kochab', 'Mała Niedźwiedzica', 14.845, 74.156, 2.08, 'K'],
+      ['pherkad', 'Pherkad', 'Mała Niedźwiedzica', 15.345, 71.834, 3.05, 'A'],
+      // Kasjopeja (Cas)
+      ['caph', 'Caph', 'Kasjopeja', 0.153, 59.150, 2.27, 'F'],
+      ['schedar', 'Schedar', 'Kasjopeja', 0.675, 56.537, 2.23, 'K'],
+      ['gamma_cas', 'Gamma Cas', 'Kasjopeja', 0.945, 60.717, 2.47, 'B'],
+      ['ruchbah', 'Ruchbah', 'Kasjopeja', 1.430, 60.235, 2.68, 'A'],
+      ['segin', 'Segin', 'Kasjopeja', 1.907, 63.670, 3.37, 'B'],
+      // Orion (Ori)
+      ['betelgeuse', 'Betelgeza', 'Orion', 5.919, 7.407, 0.42, 'M'],
+      ['bellatrix', 'Bellatrix', 'Orion', 5.419, 6.350, 1.64, 'B'],
+      ['mintaka', 'Mintaka', 'Orion', 5.533, -0.299, 2.23, 'O'],
+      ['alnilam', 'Alnilam', 'Orion', 5.604, -1.202, 1.69, 'B'],
+      ['alnitak', 'Alnitak', 'Orion', 5.679, -1.943, 1.77, 'O'],
+      ['saiph', 'Saiph', 'Orion', 5.796, -9.670, 2.09, 'B'],
+      ['rigel', 'Rigel', 'Orion', 5.242, -8.202, 0.13, 'B'],
+      // Łabędź (Cyg)
+      ['deneb', 'Deneb', 'Łabędź', 20.690, 45.280, 1.25, 'A'],
+      ['sadr', 'Sadr', 'Łabędź', 20.370, 40.257, 2.23, 'F'],
+      ['gienah_cyg', 'Gienah Cyg', 'Łabędź', 20.770, 33.970, 2.48, 'K'],
+      ['delta_cyg', 'Fawaris (δ Cyg)', 'Łabędź', 19.750, 45.131, 2.87, 'B'],
+      ['albireo', 'Albireo', 'Łabędź', 19.512, 27.960, 3.08, 'K'],
+      // Lutnia (Lyr)
+      ['vega', 'Wega', 'Lutnia', 18.616, 38.784, 0.03, 'A'],
+      ['sheliak', 'Sheliak', 'Lutnia', 18.835, 33.363, 3.52, 'B'],
+      ['sulafat', 'Sulafat', 'Lutnia', 18.982, 32.690, 3.25, 'B'],
+      ['delta_lyr', 'Delta Lyr', 'Lutnia', 18.908, 36.968, 4.30, 'M'],
+      // Orzeł (Aql)
+      ['altair', 'Altair', 'Orzeł', 19.846, 8.868, 0.76, 'A'],
+      ['tarazed', 'Tarazed', 'Orzeł', 19.771, 10.613, 2.72, 'K'],
+      ['alshain', 'Alshain', 'Orzeł', 19.922, 6.407, 3.71, 'G'],
+      // Byk (Tau)
+      ['aldebaran', 'Aldebaran', 'Byk', 4.599, 16.509, 0.86, 'K'],
+      ['elnath', 'Elnath', 'Byk', 5.438, 28.608, 1.65, 'B'],
+      ['zeta_tau', 'Tianguan (ζ Tau)', 'Byk', 5.627, 21.143, 3.00, 'B'],
+      ['gamma_tau', 'Prima Hyadum', 'Byk', 4.330, 15.628, 3.65, 'K'],
+      // Bliźnięta (Gem)
+      ['castor', 'Kastor', 'Bliźnięta', 7.577, 31.888, 1.58, 'A'],
+      ['pollux', 'Polluks', 'Bliźnięta', 7.755, 28.026, 1.14, 'K'],
+      ['alhena', 'Alhena', 'Bliźnięta', 6.629, 16.399, 1.93, 'A'],
+      ['tejat', 'Tejat', 'Bliźnięta', 6.383, 22.514, 2.87, 'M'],
+      // Lew (Leo)
+      ['regulus', 'Regulus', 'Lew', 10.140, 11.967, 1.35, 'B'],
+      ['algieba', 'Algieba', 'Lew', 10.333, 19.841, 2.08, 'K'],
+      ['zosma', 'Zosma', 'Lew', 11.235, 20.524, 2.56, 'A'],
+      ['denebola', 'Denebola', 'Lew', 11.818, 14.572, 2.14, 'A'],
+      ['chertan', 'Chertan', 'Lew', 11.237, 15.430, 3.33, 'A'],
+      // Woźnica (Aur)
+      ['capella', 'Kapella', 'Woźnica', 5.278, 45.998, 0.08, 'G'],
+      ['menkalinan', 'Menkalinan', 'Woźnica', 5.992, 44.947, 1.90, 'A'],
+      ['mahasim', 'Mahasim', 'Woźnica', 5.995, 37.213, 2.62, 'A'],
+      ['hassaleh', 'Hassaleh', 'Woźnica', 4.950, 33.166, 2.69, 'K'],
+      // Wolarz (Boo)
+      ['arcturus', 'Arktur', 'Wolarz', 14.261, 19.182, -0.05, 'K'],
+      ['izar', 'Izar', 'Wolarz', 14.750, 27.074, 2.37, 'K'],
+      ['muphrid', 'Muphrid', 'Wolarz', 13.911, 18.398, 2.68, 'G'],
+      ['seginus', 'Seginus', 'Wolarz', 14.535, 38.308, 3.03, 'A'],
+      // Pegaz (Peg)
+      ['markab', 'Markab', 'Pegaz', 23.079, 15.205, 2.48, 'B'],
+      ['scheat', 'Scheat', 'Pegaz', 23.063, 28.083, 2.42, 'M'],
+      ['algenib', 'Algenib', 'Pegaz', 0.220, 15.184, 2.84, 'B'],
+      ['alpheratz', 'Alpheratz', 'Andromeda / Pegaz', 0.140, 29.091, 2.06, 'B'],
+      // Skorpion (Sco)
+      ['antares', 'Antares', 'Skorpion', 16.490, -26.432, 0.96, 'M'],
+      ['shaula', 'Shaula', 'Skorpion', 17.560, -37.104, 1.62, 'B'],
+      ['sargas', 'Sargas', 'Skorpion', 17.622, -42.998, 1.87, 'F'],
+      ['dschubba', 'Dschubba', 'Skorpion', 16.006, -22.622, 2.32, 'B'],
+      // Inne najjaśniejsze gwiazdy nieba (m.in. dla półkuli południowej i zimowego nieba)
+      ['sirius', 'Syriusz', 'Wielki Pies', 6.752, -16.716, -1.46, 'A'],
+      ['procyon', 'Procjon', 'Mały Pies', 7.655, 5.225, 0.34, 'F'],
+      ['spica', 'Spica (Kłos)', 'Panna', 13.420, -11.161, 0.97, 'B'],
+      ['fomalhaut', 'Fomalhaut', 'Ryba Południowa', 22.961, -29.622, 1.16, 'A'],
+      ['canopus', 'Kanopus', 'Kil', 6.399, -52.696, -0.74, 'A'],
+      ['rigil_kent', 'Alfa Centauri', 'Centaur', 14.660, -60.834, -0.27, 'G'],
+      ['achernar', 'Achernar', 'Erydan', 1.629, -57.237, 0.46, 'B'],
+      ['acrux', 'Acrux', 'Krzyż Południa', 12.443, -63.099, 0.76, 'B']
+    ];
+
+    const CONSTELLATION_LINES = [
+      // Wielka Niedźwiedzica
+      ['dubhe','merak'], ['merak','phecda'], ['phecda','megrez'], ['megrez','dubhe'],
+      ['megrez','alioth'], ['alioth','mizar'], ['mizar','alkaid'],
+      // Mała Niedźwiedzica
+      ['polaris','yildun'], ['yildun','eps_umi'], ['eps_umi','zeta_umi'],
+      ['zeta_umi','kochab'], ['kochab','pherkad'], ['pherkad','zeta_umi'],
+      // Kasjopeja
+      ['caph','schedar'], ['schedar','gamma_cas'], ['gamma_cas','ruchbah'], ['ruchbah','segin'],
+      // Orion
+      ['betelgeuse','bellatrix'], ['bellatrix','mintaka'], ['mintaka','alnilam'], ['alnilam','alnitak'],
+      ['alnitak','betelgeuse'], ['mintaka','rigel'], ['alnitak','saiph'], ['rigel','saiph'],
+      // Łabędź
+      ['deneb','sadr'], ['sadr','albireo'], ['delta_cyg','sadr'], ['sadr','gienah_cyg'],
+      // Lutnia
+      ['vega','delta_lyr'], ['delta_lyr','sulafat'], ['sulafat','sheliak'], ['sheliak','vega'],
+      // Orzeł
+      ['tarazed','altair'], ['altair','alshain'],
+      // Byk
+      ['elnath','aldebaran'], ['aldebaran','gamma_tau'], ['gamma_tau','zeta_tau'],
+      // Bliźnięta
+      ['castor','pollux'], ['castor','tejat'], ['pollux','alhena'],
+      // Lew
+      ['regulus','algieba'], ['algieba','zosma'], ['zosma','denebola'], ['denebola','chertan'], ['chertan','regulus'],
+      // Woźnica
+      ['capella','menkalinan'], ['menkalinan','mahasim'], ['mahasim','elnath'], ['elnath','hassaleh'], ['hassaleh','capella'],
+      // Wolarz
+      ['arcturus','muphrid'], ['arcturus','izar'], ['izar','seginus'], ['seginus','arcturus'],
+      // Pegaz (Wielki Kwadrat)
+      ['markab','scheat'], ['scheat','alpheratz'], ['alpheratz','algenib'], ['algenib','markab'],
+      // Skorpion
+      ['dschubba','antares'], ['antares','shaula'], ['shaula','sargas']
+    ];
+
+    // 12 obiektów głębokiego nieba (Messier)
+    const MESSIER_RAW = [
+      { id: 'M31', name: 'M31 Galaktyka Andromedy', constellation: 'Andromeda', ra: 0.712, dec: 41.269, mag: 3.4, desc: 'Najbliższa duża galaktyka spiralna (2,5 mln lat świetlnych).' },
+      { id: 'M42', name: 'M42 Wielka Mgławica w Orionie', constellation: 'Orion', ra: 5.588, dec: -5.391, mag: 4.0, desc: 'Jasna mgławica emisyjna widoczna gołym okiem w Mieczu Oriona.' },
+      { id: 'M45', name: 'M45 Plejady', constellation: 'Byk', ra: 3.783, dec: 24.117, mag: 1.6, desc: 'Słynna gromada otwarta młodych, błękitnych gwiazd (Siedem Sióstr).' },
+      { id: 'M13', name: 'M13 Gromada w Herkulesie', constellation: 'Herkules', ra: 16.695, dec: 36.461, mag: 5.8, desc: 'Najjaśniejsza gromada kulista nieba północnego (~300 tys. gwiazd).' },
+      { id: 'M57', name: 'M57 Mgławica Pierścień', constellation: 'Lutnia', ra: 18.893, dec: 33.029, mag: 8.8, desc: 'Klasyczna mgławica planetarna z białym karłem w centrum.' },
+      { id: 'M81', name: 'M81 Galaktyka Bodego', constellation: 'Wielka Niedźwiedzica', ra: 9.926, dec: 69.065, mag: 6.9, desc: 'Jasna galaktyka spiralna o regularnych ramionach.' },
+      { id: 'M82', name: 'M82 Galaktyka Cygaro', constellation: 'Wielka Niedźwiedzica', ra: 9.931, dec: 69.680, mag: 8.4, desc: 'Galaktyka gwiazdotwórcza oddziałująca grawitacyjnie z M81.' },
+      { id: 'M1',  name: 'M1 Mgławica Krab', constellation: 'Byk', ra: 5.575, dec: 22.015, mag: 8.4, desc: 'Pozostałość po supernowej z 1054 roku z pulsarem w środku.' },
+      { id: 'M27', name: 'M27 Mgławica Hantle', constellation: 'Lisek', ra: 19.993, dec: 22.721, mag: 7.5, desc: 'Duża i jasna mgławica planetarna łatwa do obserwacji przez lornetkę.' },
+      { id: 'M44', name: 'M44 Żłóbek (Praesepe)', constellation: 'Rak', ra: 8.670, dec: 19.670, mag: 3.7, desc: 'Rozległa gromada otwarta widoczna jako mglista plamka gołym okiem.' },
+      { id: 'M8',  name: 'M8 Mgławica Laguna', constellation: 'Strzelec', ra: 18.060, dec: -24.387, mag: 6.0, desc: 'Ogromny obszar gwiazdotwórczy w kierunku centrum Drogi Mlecznej.' },
+      { id: 'M51', name: 'M51 Galaktyka Wir', constellation: 'Psy Gończe', ra: 13.498, dec: 47.195, mag: 8.4, desc: 'Słynna galaktyka spiralna oddziałująca z towarzyszką NGC 5195.' }
+    ];
+
+    const PRESETS = {
+      wroclaw:    { name: 'Wrocław', lat: 51.1079, lon: 17.0385 },
+      warszawa:   { name: 'Warszawa', lat: 52.2297, lon: 21.0122 },
+      bieszczady: { name: 'Bieszczady (Park Gwiezdnego Nieba)', lat: 49.1800, lon: 22.6500 },
+      paranal:    { name: 'Obserwatorium Paranal (Chile)', lat: -24.6270, lon: -70.4040 },
+      maunakea:   { name: 'Mauna Kea (Hawaje)', lat: 19.8207, lon: -155.4680 }
+    };
+
+    /* =========================================================================
+       2. STAN APLIKACJI
+       ========================================================================= */
+    const state = {
+      location: { ...PRESETS.wroclaw },
+      dateStr: new Date().toISOString().slice(0, 10),
+      minutesOfDay: 22 * 60, // domyślnie 22:00
+      playing: false,
+      playTimer: null,
+      simulateError: false,
+
+      // Dane z API
+      meteoData: null,
+      sunData: null,
+      issData: null,
+      apiErrors: {},
+
+      // Obliczone obiekty niebieskie w bieżącym momencie
+      objects: [],
+      selectedId: null,
+      hoveredId: null,
+
+      // Wykres
+      activeChartTab: 'weather', // 'weather' | 'altitude'
+
+      // Filtry i sortowanie tabeli
+      filters: {
+        category: 'all',
+        visibility: 'above',
+        maxMag: 9.0,
+        search: ''
+      },
+      sort: {
+        key: 'alt',
+        dir: 'desc'
+      }
+    };
+
+    /* =========================================================================
+       3. SILNIK OBLICZEŃ ASTRONOMICZNYCH (JD, LST, RA/DEC -> ALT/AZ, PLANETY)
+       ========================================================================= */
+    const DEG = Math.PI / 180;
+    const RAD = 180 / Math.PI;
+
+    function normDeg(d) {
+      return ((d % 360) + 360) % 360;
+    }
+
+    function getSelectedDateObj() {
+      const [y, m, d] = state.dateStr.split('-').map(Number);
+      const hh = Math.floor(state.minutesOfDay / 60);
+      const mm = state.minutesOfDay % 60;
+      return new Date(y, m - 1, d, hh, mm, 0);
+    }
+
+    function dateToJD(date) {
+      return date.getTime() / 86400000 + 2440587.5;
+    }
+
+    // Czas gwiazdowy Greenwich (GMST) i lokalny (LST) w stopniach
+    function getLST(jd, lonDeg) {
+      const d = jd - 2451545.0;
+      const gmst = normDeg(280.46061837 + 360.98564736629 * d);
+      return normDeg(gmst + lonDeg);
+    }
+
+    // Transformacja równikowe (RA w godz., Dec w deg) -> horyzontalne (Alt, Az w deg)
+    function eqToHoriz(raHours, decDeg, latDeg, lstDeg) {
+      const haDeg = normDeg(lstDeg - raHours * 15);
+      const ha = haDeg * DEG;
+      const dec = decDeg * DEG;
+      const lat = latDeg * DEG;
+
+      const sinAlt = Math.sin(dec) * Math.sin(lat) + Math.cos(dec) * Math.cos(lat) * Math.cos(ha);
+      const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt))) * RAD;
+
+      const cosAz = (Math.sin(dec) - Math.sin(alt * DEG) * Math.sin(lat)) / (Math.cos(alt * DEG) * Math.cos(lat) + 1e-12);
+      let az = Math.acos(Math.max(-1, Math.min(1, cosAz))) * RAD;
+      if (Math.sin(ha) > 0) az = 360 - az;
+
+      return { alt, az };
+    }
+
+    // Pozycja Słońca (przybliżenie Meeusa)
+    function calcSun(jd) {
+      const d = jd - 2451545.0;
+      const g = normDeg(357.529 + 0.98560028 * d) * DEG;
+      const q = normDeg(280.459 + 0.98564736 * d);
+      const L = normDeg(q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g));
+      const e = (23.439 - 0.00000036 * d) * DEG;
+      const Lrad = L * DEG;
+      const ra = normDeg(Math.atan2(Math.cos(e) * Math.sin(Lrad), Math.cos(Lrad)) * RAD) / 15;
+      const dec = Math.asin(Math.sin(e) * Math.sin(Lrad)) * RAD;
+      return { ra, dec, eclLon: L };
+    }
+
+    // Pozycja i faza Księżyca
+    function calcMoon(jd) {
+      const d = jd - 2451545.0;
+      const L = normDeg(218.316 + 13.176396 * d);
+      const M = normDeg(134.963 + 13.064993 * d) * DEG;
+      const F = normDeg(93.272 + 13.229350 * d) * DEG;
+
+      const lon = normDeg(L + 6.289 * Math.sin(M));
+      const lat = 5.128 * Math.sin(F);
+      const e = 23.439 * DEG;
+
+      const lonR = lon * DEG;
+      const latR = lat * DEG;
+      const ra = normDeg(Math.atan2(Math.sin(lonR) * Math.cos(e) - Math.tan(latR) * Math.sin(e), Math.cos(lonR)) * RAD) / 15;
+      const dec = Math.asin(Math.sin(latR) * Math.cos(e) + Math.cos(latR) * Math.sin(e) * Math.sin(lonR)) * RAD;
+
+      // Faza względem Słońca
+      const sun = calcSun(jd);
+      const phaseAngle = normDeg(lon - sun.eclLon);
+      const illum = Math.round(((1 - Math.cos(phaseAngle * DEG)) / 2) * 100);
+
+      let phaseName = 'Nów';
+      if (phaseAngle < 22.5 || phaseAngle >= 337.5) phaseName = 'Nów 🌑';
+      else if (phaseAngle < 67.5) phaseName = 'Sierp przybywający 🌒';
+      else if (phaseAngle < 112.5) phaseName = 'Pierwsza kwadra 🌓';
+      else if (phaseAngle < 157.5) phaseName = 'Poszerzony przybywający 🌔';
+      else if (phaseAngle < 202.5) phaseName = 'Pełnia 🌕';
+      else if (phaseAngle < 247.5) phaseName = 'Poszerzony ubywający 🌖';
+      else if (phaseAngle < 292.5) phaseName = 'Ostatnia kwadra 🌗';
+      else phaseName = 'Sierp ubywający 🌘';
+
+      return { ra, dec, illum, phaseName };
+    }
+
+    // Uproszczone elementy orbitalne J2000 dla głównych planet
+    const PLANET_ELEMENTS = [
+      { id: 'mercury', name: 'Merkury', mag: -0.2, color: '#cbd5e1', a: 0.38710, e: 0.20563, i: 7.005, O: 48.331, w: 29.124, M0: 174.796, n: 4.09233445 },
+      { id: 'venus',   name: 'Wenus',   mag: -4.1, color: '#fef08a', a: 0.72333, e: 0.00677, i: 3.395, O: 76.680, w: 54.884, M0: 50.115,  n: 1.60213034 },
+      { id: 'mars',    name: 'Mars',    mag: 0.4,  color: '#fb923c', a: 1.52368, e: 0.09340, i: 1.850, O: 49.558, w: 286.502, M0: 19.373, n: 0.52403295 },
+      { id: 'jupiter', name: 'Jowisz',  mag: -2.4, color: '#fcd34d', a: 5.20260, e: 0.04849, i: 1.303, O: 100.464, w: 273.867, M0: 20.020, n: 0.08308529 },
+      { id: 'saturn',  name: 'Saturn',  mag: 0.6,  color: '#fde68a', a: 9.55491, e: 0.05551, i: 2.489, O: 113.665, w: 339.392, M0: 317.020, n: 0.03344414 }
+    ];
+
+    function heliocentricPos(el, d) {
+      const M = normDeg(el.M0 + el.n * d) * DEG;
+      let E = M + el.e * Math.sin(M) * (1 + el.e * Math.cos(M));
+      E = E - (E - el.e * Math.sin(E) - M) / (1 - el.e * Math.cos(E));
+      const xv = el.a * (Math.cos(E) - el.e);
+      const yv = el.a * Math.sqrt(1 - el.e * el.e) * Math.sin(E);
+      const v = Math.atan2(yv, xv);
+      const r = Math.hypot(xv, yv);
+
+      const O = el.O * DEG, w = el.w * DEG, i = el.i * DEG;
+      const xh = r * (Math.cos(O) * Math.cos(v + w) - Math.sin(O) * Math.sin(v + w) * Math.cos(i));
+      const yh = r * (Math.sin(O) * Math.cos(v + w) + Math.cos(O) * Math.sin(v + w) * Math.cos(i));
+      const zh = r * (Math.sin(v + w) * Math.sin(i));
+      return { x: xh, y: yh, z: zh };
+    }
+
+    function calcPlanet(el, jd) {
+      const d = jd - 2451545.0;
+      const earthEl = { a: 1.00000, e: 0.01671, i: 0.0, O: 0.0, w: 102.937, M0: 357.529, n: 0.98560028 };
+      const p = heliocentricPos(el, d);
+      const ePos = heliocentricPos(earthEl, d);
+
+      const xg = p.x - ePos.x;
+      const yg = p.y - ePos.y;
+      const zg = p.z - ePos.z;
+
+      const obl = 23.439 * DEG;
+      const xeq = xg;
+      const yeq = yg * Math.cos(obl) - zg * Math.sin(obl);
+      const zeq = yg * Math.sin(obl) + zg * Math.cos(obl);
+
+      const ra = normDeg(Math.atan2(yeq, xeq) * RAD) / 15;
+      const dec = Math.atan2(zeq, Math.hypot(xeq, yeq)) * RAD;
+      return { ra, dec };
+    }
+
+    // Przeliczenie pozycji satelity ISS (lat, lon, alt_km) na względne Alt/Az i odległość od obserwatora (ECEF)
+    function calcISSRelative(obsLat, obsLon, issLat, issLon, issAltKm) {
+      const R = 6371.0;
+      const toECEF = (lat, lon, h) => {
+        const la = lat * DEG, lo = lon * DEG;
+        const r = R + h;
+        return [r * Math.cos(la) * Math.cos(lo), r * Math.cos(la) * Math.sin(lo), r * Math.sin(la)];
+      };
+      const o = toECEF(obsLat, obsLon, 0.1);
+      const s = toECEF(issLat, issLon, issAltKm);
+      const dx = s[0] - o[0], dy = s[1] - o[1], dz = s[2] - o[2];
+      const dist = Math.hypot(dx, dy, dz);
+
+      const la = obsLat * DEG, lo = obsLon * DEG;
+      const east  = -Math.sin(lo) * dx + Math.cos(lo) * dy;
+      const north = -Math.sin(la) * Math.cos(lo) * dx - Math.sin(la) * Math.sin(lo) * dy + Math.cos(la) * dz;
+      const up    =  Math.cos(la) * Math.cos(lo) * dx + Math.cos(la) * Math.sin(lo) * dy + Math.sin(la) * dz;
+
+      const alt = Math.asin(Math.max(-1, Math.min(1, up / dist))) * RAD;
+      const az = normDeg(Math.atan2(east, north) * RAD);
+      return { alt, az, distKm: dist };
+    }
+
+    function azToCompass(az) {
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[Math.round(normDeg(az) / 45) % 8];
+    }
+
+    function formatRA(raHours) {
+      const h = Math.floor(raHours);
+      const m = Math.floor((raHours - h) * 60);
+      return `${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m`;
+    }
+
+    function formatDec(decDeg) {
+      const sign = decDeg >= 0 ? '+' : '−';
+      const abs = Math.abs(decDeg);
+      const d = Math.floor(abs);
+      const m = Math.floor((abs - d) * 60);
+      return `${sign}${d}° ${String(m).padStart(2, '0')}′`;
+    }
+
+    /* =========================================================================
+       4. OBSŁUGA PUBLICZNYCH API (FETCH + ABORTCONTROLLER TIMEOUT + BŁĘDY)
+       ========================================================================= */
+    async function fetchWithTimeout(url, timeoutMs = 10000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} (${res.statusText || 'Błąd serwera'})`);
+        }
+        const data = await res.json();
+        return data;
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          throw new Error('Przekroczono limit czasu połączenia (10s).');
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function setApiDot(id, status) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = 'w-2 h-2 rounded-full ' + (
+        status === 'ok' ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' :
+        status === 'loading' ? 'bg-amber-400 loading-pulse' :
+        'bg-rose-500 shadow-[0_0_8px_#f43f5e]'
+      );
+    }
+
+    function renderErrorBanner() {
+      const banner = document.getElementById('error-banner');
+      const list = document.getElementById('error-list');
+      const keys = Object.keys(state.apiErrors);
+      if (keys.length === 0) {
+        banner.classList.add('hidden');
+        return;
+      }
+      list.innerHTML = keys.map(k => `<li><strong>${k}:</strong> ${state.apiErrors[k]}</li>`).join('');
+      banner.classList.remove('hidden');
+    }
+
+    async function fetchAllAPIs() {
+      const { lat, lon } = state.location;
+      const dateStr = state.dateStr;
+      state.apiErrors = {};
+      renderErrorBanner();
+
+      setApiDot('dot-meteo', 'loading');
+      setApiDot('dot-sun', 'loading');
+      setApiDot('dot-iss', 'loading');
+
+      const badPrefix = state.simulateError ? 'https://invalid-astro-endpoint.example.invalid/' : '';
+
+      const meteoUrl = badPrefix
+        ? `${badPrefix}forecast`
+        : `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,temperature_2m,relative_humidity_2m,wind_speed_10m&forecast_days=2&timezone=auto`;
+
+      const sunUrl = badPrefix
+        ? `${badPrefix}sunrise`
+        : `https://api.sunrise-sunset.org/json?lat=${lat.toFixed(4)}&lng=${lon.toFixed(4)}&date=${dateStr}&formatted=0`;
+
+      const issUrl = badPrefix
+        ? `${badPrefix}iss`
+        : `https://api.wheretheiss.at/v1/satellites/25544`;
+
+      const results = await Promise.allSettled([
+        fetchWithTimeout(meteoUrl),
+        fetchWithTimeout(sunUrl),
+        fetchWithTimeout(issUrl)
+      ]);
+
+      // 1. Open-Meteo
+      if (results[0].status === 'fulfilled' && results[0].value && results[0].value.hourly) {
+        state.meteoData = results[0].value;
+        setApiDot('dot-meteo', 'ok');
+      } else {
+        state.meteoData = null;
+        setApiDot('dot-meteo', 'error');
+        state.apiErrors['Open-Meteo Forecast API'] = results[0].reason?.message || 'Nieprawidłowa struktura odpowiedzi JSON.';
+      }
+
+      // 2. Sunrise-Sunset
+      if (results[1].status === 'fulfilled' && results[1].value && results[1].value.status === 'OK') {
+        state.sunData = results[1].value.results;
+        setApiDot('dot-sun', 'ok');
+      } else {
+        state.sunData = null;
+        setApiDot('dot-sun', 'error');
+        state.apiErrors['Sunrise-Sunset API'] = results[1].reason?.message || 'Błąd statusu odpowiedzi.';
+      }
+
+      // 3. ISS
+      if (results[2].status === 'fulfilled' && results[2].value && typeof results[2].value.latitude === 'number') {
+        state.issData = results[2].value;
+        setApiDot('dot-iss', 'ok');
+      } else {
+        state.issData = null;
+        setApiDot('dot-iss', 'error');
+        state.apiErrors['Where The ISS At? API'] = results[2].reason?.message || 'Nie udało się pobrać pozycji satelity.';
+      }
+
+      const nowTime = new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      document.getElementById('last-sync').textContent = `Aktualizacja: ${nowTime}`;
+
+      renderErrorBanner();
+      updateAllViews();
+    }
+
+    async function refreshISSOnly() {
+      setApiDot('dot-iss', 'loading');
+      const url = state.simulateError
+        ? 'https://invalid-astro-endpoint.example.invalid/iss'
+        : 'https://api.wheretheiss.at/v1/satellites/25544';
+      try {
+        const data = await fetchWithTimeout(url);
+        state.issData = data;
+        delete state.apiErrors['Where The ISS At? API'];
+        setApiDot('dot-iss', 'ok');
+      } catch (err) {
+        state.issData = null;
+        state.apiErrors['Where The ISS At? API'] = err.message;
+        setApiDot('dot-iss', 'error');
+      }
+      renderErrorBanner();
+      updateAllViews();
+    }
+
+    // Wyszukiwanie miasta (Open-Meteo Geocoding API)
+    let searchTimeout = null;
+    async function searchCity(query) {
+      const box = document.getElementById('search-results');
+      if (!query || query.trim().length < 2) {
+        box.classList.add('hidden');
+        return;
+      }
+      try {
+        const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query.trim())}&count=5&language=pl&format=json`;
+        const data = await fetchWithTimeout(url, 8000);
+        if (!data.results || data.results.length === 0) {
+          box.innerHTML = `<div class="px-3 py-2 text-xs text-slate-400">Brak wyników dla „${query}”.</div>`;
+          box.classList.remove('hidden');
+          return;
+        }
+        box.innerHTML = data.results.map((r, i) => `
+          <button type="button" data-idx="${i}"
+            class="w-full text-left px-3 py-2 hover:bg-sky-500/20 text-xs flex justify-between items-center gap-2 cursor-pointer">
+            <span class="font-semibold text-slate-100">${r.name}${r.admin1 ? ', ' + r.admin1 : ''} <span class="text-slate-400 font-normal">(${r.country || ''})</span></span>
+            <span class="font-mono-astro text-slate-400 shrink-0">${r.latitude.toFixed(2)}°, ${r.longitude.toFixed(2)}°</span>
+          </button>
+        `).join('');
+        box.classList.remove('hidden');
+
+        box.querySelectorAll('button[data-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const item = data.results[Number(btn.dataset.idx)];
+            setLocation(item.name, item.latitude, item.longitude);
+            document.getElementById('city-search').value = item.name;
+            box.classList.add('hidden');
+          });
+        });
+      } catch (err) {
+        box.innerHTML = `<div class="px-3 py-2 text-xs text-rose-300">Błąd wyszukiwania: ${err.message}</div>`;
+        box.classList.remove('hidden');
+      }
+    }
+
+    function setLocation(name, lat, lon) {
+      state.location = { name, lat, lon };
+      const latStr = `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'}`;
+      const lonStr = `${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`;
+      document.getElementById('active-loc-badge').textContent = `${name} • ${latStr}, ${lonStr}`;
+      fetchAllAPIs();
+    }
+
+    /* =========================================================================
+       5. OBLICZANIE LISTY OBIEKTÓW I INDEKSU WARUNKÓW
+       ========================================================================= */
+    function computeObservingIndex(cloud, visKm, hum, wind) {
+      // Wagi: zachmurzenie (70%), widzialność (15%), wilgotność (10%), wiatr (5%)
+      const cloudScore = Math.max(0, 100 - cloud);
+      const visScore = Math.min(100, (visKm / 24) * 100);
+      const humScore = Math.max(0, 100 - Math.max(0, hum - 40) * 1.4);
+      const windScore = Math.max(0, 100 - wind * 2.2);
+      return Math.round(cloudScore * 0.70 + visScore * 0.15 + humScore * 0.10 + windScore * 0.05);
+    }
+
+    function getConditionRating(score) {
+      if (score >= 80) return { label: 'Doskonałe', cls: 'text-emerald-300 bg-emerald-500/20 border-emerald-400/40' };
+      if (score >= 60) return { label: 'Dobre', cls: 'text-sky-300 bg-sky-500/20 border-sky-400/40' };
+      if (score >= 35) return { label: 'Umiarkowane', cls: 'text-amber-300 bg-amber-500/20 border-amber-400/40' };
+      return { label: 'Słabe', cls: 'text-rose-300 bg-rose-500/20 border-rose-400/40' };
+    }
+
+    function computeSkyObjects() {
+      const dateObj = getSelectedDateObj();
+      const jd = dateToJD(dateObj);
+      const { lat, lon } = state.location;
+      const lst = getLST(jd, lon);
+
+      const lstH = Math.floor(lst / 15);
+      const lstM = Math.floor(((lst / 15) - lstH) * 60);
+      document.getElementById('lst-badge').textContent = `LST: ${String(lstH).padStart(2, '0')}h ${String(lstM).padStart(2, '0')}m`;
+
+      const list = [];
+
+      // Słońce
+      const sun = calcSun(jd);
+      const sunH = eqToHoriz(sun.ra, sun.dec, lat, lst);
+      list.push({
+        id: 'sun', name: 'Słońce', category: 'planet', categoryLabel: 'Słońce',
+        constellation: 'Ekliptyka', ra: sun.ra, dec: sun.dec, mag: -26.7,
+        alt: sunH.alt, az: sunH.az, color: '#fde047', visible: sunH.alt > 0,
+        desc: 'Gwiazda centralna Układu Słonecznego.'
+      });
+
+      // Księżyc
+      const moon = calcMoon(jd);
+      const moonH = eqToHoriz(moon.ra, moon.dec, lat, lst);
+      list.push({
+        id: 'moon', name: 'Księżyc', category: 'planet', categoryLabel: 'Księżyc',
+        constellation: 'Ekliptyka', ra: moon.ra, dec: moon.dec, mag: -12.0 + (100 - moon.illum) * 0.04,
+        alt: moonH.alt, az: moonH.az, color: '#e2e8f0', visible: moonH.alt > 0,
+        desc: `Faza: ${moon.phaseName} (${moon.illum}% oświetlenia).`,
+        moonIllum: moon.illum, moonPhase: moon.phaseName
+      });
+
+      // Planety
+      PLANET_ELEMENTS.forEach(p => {
+        const pos = calcPlanet(p, jd);
+        const h = eqToHoriz(pos.ra, pos.dec, lat, lst);
+        list.push({
+          id: p.id, name: p.name, category: 'planet', categoryLabel: 'Planeta',
+          constellation: 'Ekliptyka', ra: pos.ra, dec: pos.dec, mag: p.mag,
+          alt: h.alt, az: h.az, color: p.color, visible: h.alt > 0,
+          desc: `Planeta Układu Słonecznego (model orbitalny J2000).`
+        });
+      });
+
+      // Gwiazdy
+      STARS_RAW.forEach(s => {
+        const h = eqToHoriz(s[3], s[4], lat, lst);
+        list.push({
+          id: s[0], name: s[1], category: 'star', categoryLabel: 'Gwiazda',
+          constellation: s[2], ra: s[3], dec: s[4], mag: s[5],
+          spectral: s[6], color: SPECTRAL_COLORS[s[6]] || '#ffffff',
+          alt: h.alt, az: h.az, visible: h.alt > 0,
+          desc: `Gwiazda typu widmowego ${s[6]} w gwiazdozbiorze ${s[2]}.`
+        });
+      });
+
+      // Obiekty Messiera
+      MESSIER_RAW.forEach(m => {
+        const h = eqToHoriz(m.ra, m.dec, lat, lst);
+        list.push({
+          id: m.id, name: m.name, category: 'messier', categoryLabel: 'Obiekt Messiera',
+          constellation: m.constellation, ra: m.ra, dec: m.dec, mag: m.mag,
+          color: '#a78bfa', alt: h.alt, az: h.az, visible: h.alt > 0,
+          desc: m.desc
+        });
+      });
+
+      // Satelita ISS (jeśli pobrano z API)
+      if (state.issData) {
+        const rel = calcISSRelative(lat, lon, state.issData.latitude, state.issData.longitude, state.issData.altitude);
+        list.push({
+          id: 'iss', name: 'Stacja Kosmiczna ISS', category: 'iss', categoryLabel: 'Satelita ISS',
+          constellation: 'Orbita LEO', ra: null, dec: null, mag: -2.0,
+          color: '#34d399', alt: rel.alt, az: rel.az, visible: rel.alt > 0,
+          distKm: rel.distKm,
+          desc: `Wysokość orbitalna: ${state.issData.altitude.toFixed(1)} km, prędkość: ${Math.round(state.issData.velocity)} km/h, odległość od obserwatora: ${Math.round(rel.distKm)} km.`
+        });
+      }
+
+      state.objects = list;
+      return { jd, lst, moon };
+    }
+
+    /* =========================================================================
+       6. RENDEROWANIE PANELI BOCZNYCH (INSPEKTOR, METEO, SUN, ISS)
+       ========================================================================= */
+    function renderInspector() {
+      const targetId = state.hoveredId || state.selectedId;
+      const obj = state.objects.find(o => o.id === targetId);
+      const box = document.getElementById('inspector-content');
+      const badge = document.getElementById('insp-badge');
+
+      if (!obj) {
+        badge.textContent = 'Wybierz na mapie';
+        box.innerHTML = `<p class="text-slate-400 text-xs">Najedź kursorem lub kliknij dowolną gwiazdę, planetę, obiekt Messiera lub stację ISS na mapie nieba (albo wiersz w tabeli poniżej), aby zobaczyć szczegóły.</p>`;
+        return;
+      }
+
+      badge.textContent = obj.categoryLabel;
+      const visBadge = obj.visible
+        ? `<span class="text-emerald-300 font-semibold">Widoczny nad horyzontem</span>`
+        : `<span class="text-slate-400">Pod horyzontem</span>`;
+
+      box.innerHTML = `
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <div>
+            <h3 class="text-base font-bold text-white leading-tight">${obj.name}</h3>
+            <p class="text-xs text-slate-400">${obj.constellation}</p>
+          </div>
+          <span class="font-mono-astro text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700">
+            ${obj.mag.toFixed(2)} mag
+          </span>
+        </div>
+        <p class="text-xs text-slate-300 mb-3">${obj.desc}</p>
+        <div class="grid grid-cols-2 gap-2 text-xs font-mono-astro">
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500 uppercase">Wysokość (Alt)</div>
+            <div class="text-sky-300 font-bold">${obj.alt.toFixed(1)}°</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500 uppercase">Azymut (Az)</div>
+            <div class="text-sky-300 font-bold">${obj.az.toFixed(1)}° (${azToCompass(obj.az)})</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500 uppercase">Rektascensja (RA)</div>
+            <div class="text-slate-200">${obj.ra !== null ? formatRA(obj.ra) : 'Zmienna (LEO)'}</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500 uppercase">Deklinacja (Dec)</div>
+            <div class="text-slate-200">${obj.dec !== null ? formatDec(obj.dec) : 'Zmienna (LEO)'}</div>
+          </div>
+        </div>
+        <div class="mt-2 text-xs flex items-center justify-between pt-2 border-t border-slate-800/80">
+          <span class="text-slate-400">Status:</span>
+          ${visBadge}
+        </div>
+      `;
+    }
+
+    function getSelectedHourMeteo() {
+      if (!state.meteoData || !state.meteoData.hourly) return null;
+      const h = state.meteoData.hourly;
+      const hourIdx = Math.min(23, Math.floor(state.minutesOfDay / 60));
+      return {
+        time: h.time[hourIdx],
+        cloud: h.cloud_cover[hourIdx] ?? 0,
+        cloudLow: h.cloud_cover_low[hourIdx] ?? 0,
+        cloudMid: h.cloud_cover_mid[hourIdx] ?? 0,
+        cloudHigh: h.cloud_cover_high[hourIdx] ?? 0,
+        visKm: (h.visibility[hourIdx] ?? 10000) / 1000,
+        temp: h.temperature_2m[hourIdx] ?? 0,
+        hum: h.relative_humidity_2m[hourIdx] ?? 50,
+        wind: h.wind_speed_10m[hourIdx] ?? 0
+      };
+    }
+
+    function renderMeteoPanel() {
+      const box = document.getElementById('meteo-content');
+      const lbl = document.getElementById('meteo-hour-label');
+      const m = getSelectedHourMeteo();
+
+      if (!m) {
+        lbl.textContent = 'Brak danych';
+        box.innerHTML = `<p class="text-xs text-rose-300">Nie udało się pobrać warunków pogodowych z Open-Meteo.</p>`;
+        return;
+      }
+
+      const idx = computeObservingIndex(m.cloud, m.visKm, m.hum, m.wind);
+      const rating = getConditionRating(idx);
+      lbl.textContent = `Godz. ${String(Math.floor(state.minutesOfDay / 60)).padStart(2, '0')}:00`;
+
+      box.innerHTML = `
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <div>
+            <div class="text-xs text-slate-400">Indeks warunków obserwacyjnych</div>
+            <div class="flex items-baseline gap-2 mt-0.5">
+              <span class="text-2xl font-extrabold font-mono-astro text-white">${idx}%</span>
+              <span class="text-xs px-2 py-0.5 rounded-full border font-semibold ${rating.cls}">${rating.label}</span>
+            </div>
+          </div>
+          <div class="text-right font-mono-astro text-xs">
+            <div class="text-slate-300">Zachmurzenie: <strong class="text-sky-300">${m.cloud}%</strong></div>
+            <div class="text-[11px] text-slate-500">N:${m.cloudLow}% Ś:${m.cloudMid}% W:${m.cloudHigh}%</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-xs font-mono-astro">
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500">Widzialność</div>
+            <div class="text-slate-100 font-semibold">${m.visKm.toFixed(1)} km</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500">Temp / Wilg.</div>
+            <div class="text-slate-100 font-semibold">${m.temp.toFixed(1)}°C / ${m.hum}%</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500">Wiatr</div>
+            <div class="text-slate-100 font-semibold">${m.wind.toFixed(1)} km/h</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function fmtIsoLocal(isoStr) {
+      if (!isoStr) return '—';
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return '—';
+      return d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function renderSunPanel(moon) {
+      const box = document.getElementById('sun-content');
+      document.getElementById('moon-phase-badge').textContent = `${moon.phaseName} (${moon.illum}%)`;
+
+      if (!state.sunData) {
+        box.innerHTML = `<p class="text-xs text-rose-300">Brak danych z Sunrise-Sunset API.</p>`;
+        return;
+      }
+
+      const s = state.sunData;
+      box.innerHTML = `
+        <div class="grid grid-cols-2 gap-2 text-xs font-mono-astro">
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500">Wschód / Zachód Słońca</div>
+            <div class="text-amber-300 font-semibold">${fmtIsoLocal(s.sunrise)} / ${fmtIsoLocal(s.sunset)}</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500">Południe słoneczne</div>
+            <div class="text-slate-200 font-semibold">${fmtIsoLocal(s.solar_noon)}</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500">Zmierzch cywilny / żeglarski</div>
+            <div class="text-sky-300 font-semibold">${fmtIsoLocal(s.civil_twilight_end)} / ${fmtIsoLocal(s.nautical_twilight_end)}</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-indigo-500/30">
+            <div class="text-[10px] text-indigo-300">Noc astronomiczna</div>
+            <div class="text-indigo-200 font-bold">${fmtIsoLocal(s.astronomical_twilight_end)} – ${fmtIsoLocal(s.astronomical_twilight_begin)}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderISSPanel() {
+      const box = document.getElementById('iss-content');
+      if (!state.issData) {
+        box.innerHTML = `<p class="text-xs text-rose-300">Nie udało się pobrać pozycji ISS. Kliknij „Odśwież ISS”.</p>`;
+        return;
+      }
+      const issObj = state.objects.find(o => o.id === 'iss');
+      const d = state.issData;
+      const aboveBadge = issObj && issObj.visible
+        ? `<span class="text-emerald-300 font-bold">NAD HORYZONTEM (${issObj.alt.toFixed(1)}°)</span>`
+        : `<span class="text-slate-400">Pod horyzontem (${issObj ? issObj.alt.toFixed(1) : '—'}°)</span>`;
+
+      box.innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono-astro mb-2">
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500">Pozycja (Lat/Lon)</div>
+            <div class="text-emerald-300 font-semibold">${d.latitude.toFixed(2)}°, ${d.longitude.toFixed(2)}°</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-500">Wysokość / Prędkość</div>
+            <div class="text-slate-100 font-semibold">${d.altitude.toFixed(0)} km • ${Math.round(d.velocity)} km/h</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2 border border-slate-800 col-span-2 sm:col-span-1">
+            <div class="text-[10px] text-slate-500">Odległość / Azymut</div>
+            <div class="text-sky-300 font-semibold">${issObj ? Math.round(issObj.distKm) : '—'} km • ${issObj ? azToCompass(issObj.az) : '—'}</div>
+          </div>
+        </div>
+        <div class="text-xs flex items-center justify-between text-slate-400">
+          <span>Widoczność z lokalizacji:</span>
+          ${aboveBadge}
+        </div>
+      `;
+    }
+
+    /* =========================================================================
+       7. RYSOWANIE INTERAKTYWNEJ MAPY NIEBA (CANVAS 2D)
+       ========================================================================= */
+    let skyHitTargets = [];
+
+    function projectAltAz(alt, az, cx, cy, R) {
+      // Rzut równoodległościowy azymutalny: Alt=90 -> r=0, Alt=0 -> r=R
+      // Orientacja mapy nieba (patrząc w górę): N na górze, E po lewej!
+      const r = R * (90 - alt) / 90;
+      const azRad = az * DEG;
+      const x = cx - r * Math.sin(azRad);
+      const y = cy - r * Math.cos(azRad);
+      return { x, y };
+    }
+
+    function drawSkyMap(jd, lst) {
+      const canvas = document.getElementById('sky-canvas');
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const size = Math.max(280, Math.floor(rect.width));
+      canvas.width = size * dpr;
+      canvas.height = size * dpr;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const cx = size / 2;
+      const cy = size / 2;
+      const R = size * 0.44;
+
+      ctx.clearRect(0, 0, size, size);
+      skyHitTargets = [];
+
+      // Tło nieba (zależne od wysokości Słońca)
+      const sunObj = state.objects.find(o => o.id === 'sun');
+      const sunAlt = sunObj ? sunObj.alt : -20;
+      const skyGrad = ctx.createRadialGradient(cx, cy, R * 0.05, cx, cy, R);
+      if (sunAlt > 0) {
+        skyGrad.addColorStop(0, '#0f294a');
+        skyGrad.addColorStop(1, '#1e3a5f');
+      } else if (sunAlt > -12) {
+        skyGrad.addColorStop(0, '#081226');
+        skyGrad.addColorStop(1, '#172554');
+      } else {
+        skyGrad.addColorStop(0, '#03060f');
+        skyGrad.addColorStop(1, '#0b1426');
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.fillStyle = skyGrad;
+      ctx.fill();
+      ctx.clip();
+
+      // Poświata zachmurzenia z Open-Meteo
+      if (document.getElementById('layer-clouds').checked) {
+        const m = getSelectedHourMeteo();
+        if (m && m.cloud > 5) {
+          const alpha = (m.cloud / 100) * 0.36;
+          const cloudGrad = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R);
+          cloudGrad.addColorStop(0, `rgba(148, 163, 184, ${alpha * 0.6})`);
+          cloudGrad.addColorStop(1, `rgba(148, 163, 184, ${alpha})`);
+          ctx.fillStyle = cloudGrad;
+          ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+        }
+      }
+
+      // Siatka Alt/Az co 30°
+      if (document.getElementById('layer-grid').checked) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.lineWidth = 1;
+        [30, 60].forEach(alt => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, R * (90 - alt) / 90, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+        for (let az = 0; az < 360; az += 30) {
+          const p = projectAltAz(0, az, cx, cy, R);
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        }
+      }
+
+      // Linia Ekliptyki
+      if (document.getElementById('layer-ecliptic').checked) {
+        const obl = 23.439 * DEG;
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        let started = false;
+        for (let lon = 0; lon <= 360; lon += 4) {
+          const l = lon * DEG;
+          const ra = normDeg(Math.atan2(Math.cos(obl) * Math.sin(l), Math.cos(l)) * RAD) / 15;
+          const dec = Math.asin(Math.sin(obl) * Math.sin(l)) * RAD;
+          const h = eqToHoriz(ra, dec, state.location.lat, lst);
+          if (h.alt >= 0) {
+            const p = projectAltAz(h.alt, h.az, cx, cy, R);
+            if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+            else ctx.lineTo(p.x, p.y);
+          } else {
+            started = false;
+          }
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Linie gwiazdozbiorów
+      if (document.getElementById('layer-constellations').checked) {
+        const starMap = new Map(state.objects.filter(o => o.category === 'star').map(o => [o.id, o]));
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.30)';
+        ctx.lineWidth = 1.1;
+        CONSTELLATION_LINES.forEach(([idA, idB]) => {
+          const a = starMap.get(idA);
+          const b = starMap.get(idB);
+          if (a && b && (a.alt > -5 || b.alt > -5)) {
+            const pA = projectAltAz(Math.max(0, a.alt), a.az, cx, cy, R);
+            const pB = projectAltAz(Math.max(0, b.alt), b.az, cx, cy, R);
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.lineTo(pB.x, pB.y);
+            ctx.stroke();
+          }
+        });
+      }
+
+      const showLabels = document.getElementById('layer-labels').checked;
+      const showMessier = document.getElementById('layer-messier').checked;
+
+      // Rysowanie obiektów nad horyzontem
+      state.objects.forEach(obj => {
+        if (obj.alt < 0) return;
+        if (obj.category === 'messier' && !showMessier) return;
+
+        const p = projectAltAz(obj.alt, obj.az, cx, cy, R);
+        const isSelected = obj.id === state.selectedId || obj.id === state.hoveredId;
+
+        if (obj.category === 'star') {
+          const radius = Math.max(1.5, 4.6 - obj.mag * 0.75);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = obj.color;
+          ctx.fill();
+          if (showLabels && (obj.mag <= 1.2 || obj.id === 'polaris' || isSelected)) {
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.82)';
+            ctx.font = '10px sans-serif';
+            ctx.fillText(obj.name.split(' ')[0], p.x + radius + 3, p.y + 3);
+          }
+          skyHitTargets.push({ id: obj.id, x: p.x, y: p.y, r: Math.max(8, radius + 4) });
+        } else if (obj.category === 'messier') {
+          ctx.strokeStyle = '#a78bfa';
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
+          if (showLabels || isSelected) {
+            ctx.fillStyle = '#c4b5fd';
+            ctx.font = '10px monospace';
+            ctx.fillText(obj.id, p.x + 6, p.y + 3);
+          }
+          skyHitTargets.push({ id: obj.id, x: p.x, y: p.y, r: 10 });
+        } else if (obj.category === 'planet') {
+          const radius = obj.id === 'sun' ? 7.5 : obj.id === 'moon' ? 6.5 : 4.8;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = obj.color;
+          ctx.shadowColor = obj.color;
+          ctx.shadowBlur = 10;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          if (showLabels || isSelected) {
+            ctx.fillStyle = '#fde68a';
+            ctx.font = 'bold 11px sans-serif';
+            ctx.fillText(obj.name, p.x + radius + 4, p.y + 4);
+          }
+          skyHitTargets.push({ id: obj.id, x: p.x, y: p.y, r: 12 });
+        } else if (obj.category === 'iss') {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#34d399';
+          ctx.shadowColor = '#34d399';
+          ctx.shadowBlur = 12;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#6ee7b7';
+          ctx.font = 'bold 11px monospace';
+          ctx.fillText('ISS', p.x + 8, p.y + 4);
+          skyHitTargets.push({ id: obj.id, x: p.x, y: p.y, r: 13 });
+        }
+
+        // Pierścień podświetlenia wybranego obiektu
+        if (isSelected) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
+      });
+
+      ctx.restore();
+
+      // Obramowanie horyzontu + kierunki świata
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const cardinals = [
+        { label: 'N', x: cx, y: cy - R - 10, color: '#38bdf8' },
+        { label: 'S', x: cx, y: cy + R + 16, color: '#94a3b8' },
+        { label: 'E', x: cx - R - 14, y: cy + 4, color: '#94a3b8' },
+        { label: 'W', x: cx + R + 14, y: cy + 4, color: '#94a3b8' }
+      ];
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      cardinals.forEach(c => {
+        ctx.fillStyle = c.color;
+        ctx.fillText(c.label, c.x, c.y);
+      });
+    }
+
+    /* =========================================================================
+       8. WYKRESY 24H (CANVAS 2D Z TOOLTIPEM PO NAJECHANIU)
+       ========================================================================= */
+    let chartMeta = null;
+
+    function drawMainChart() {
+      const canvas = document.getElementById('main-chart');
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const W = Math.max(300, Math.floor(rect.width));
+      const H = Math.max(220, Math.floor(rect.height));
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      const pad = { top: 20, right: 18, bottom: 28, left: 42 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      const legendEl = document.getElementById('chart-legend');
+
+      if (state.activeChartTab === 'weather') {
+        legendEl.innerHTML = `
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-2 bg-slate-400/50 rounded-sm"></span>Zachmurzenie całk.</span>
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-0.5 bg-sky-400"></span>Indeks warunków</span>
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-0.5 bg-amber-400"></span>Chmury niskie</span>
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-2 bg-indigo-900/70 border border-indigo-500/40 rounded-sm"></span>Noc astronomiczna</span>
+        `;
+
+        if (!state.meteoData || !state.meteoData.hourly) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '13px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Brak danych pogodowych (Open-Meteo API).', W / 2, H / 2);
+          chartMeta = null;
+          return;
+        }
+
+        // Pasmo nocy astronomicznej (jeśli dostępne)
+        if (state.sunData) {
+          const endD = new Date(state.sunData.astronomical_twilight_end);
+          const begD = new Date(state.sunData.astronomical_twilight_begin);
+          const hEnd = endD.getHours() + endD.getMinutes() / 60;
+          const hBeg = begD.getHours() + begD.getMinutes() / 60;
+          ctx.fillStyle = 'rgba(49, 46, 129, 0.35)';
+          if (!isNaN(hBeg)) ctx.fillRect(pad.left, pad.top, (hBeg / 23) * plotW, plotH);
+          if (!isNaN(hEnd)) ctx.fillRect(pad.left + (hEnd / 23) * plotW, pad.top, ((23 - hEnd) / 23) * plotW, plotH);
+        }
+
+        // Siatka Y (0..100%)
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'right';
+        [0, 25, 50, 75, 100].forEach(v => {
+          const y = pad.top + plotH - (v / 100) * plotH;
+          ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + plotW, y); ctx.stroke();
+          ctx.fillText(`${v}%`, pad.left - 6, y + 3);
+        });
+
+        const h = state.meteoData.hourly;
+        const points = [];
+        for (let i = 0; i < 24; i++) {
+          const cloud = h.cloud_cover[i] ?? 0;
+          const low = h.cloud_cover_low[i] ?? 0;
+          const high = h.cloud_cover_high[i] ?? 0;
+          const visKm = (h.visibility[i] ?? 10000) / 1000;
+          const hum = h.relative_humidity_2m[i] ?? 50;
+          const wind = h.wind_speed_10m[i] ?? 0;
+          const idx = computeObservingIndex(cloud, visKm, hum, wind);
+          points.push({ hour: i, cloud, low, high, idx, temp: h.temperature_2m[i] ?? 0 });
+        }
+
+        const xOf = i => pad.left + (i / 23) * plotW;
+        const yOf = v => pad.top + plotH - (v / 100) * plotH;
+
+        // Obszar zachmurzenia całkowitego
+        ctx.beginPath();
+        ctx.moveTo(xOf(0), yOf(0));
+        points.forEach(p => ctx.lineTo(xOf(p.hour), yOf(p.cloud)));
+        ctx.lineTo(xOf(23), yOf(0));
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.fill();
+
+        // Linia chmur niskich
+        ctx.beginPath();
+        points.forEach((p, i) => i === 0 ? ctx.moveTo(xOf(p.hour), yOf(p.low)) : ctx.lineTo(xOf(p.hour), yOf(p.low)));
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Linia indeksu warunków
+        ctx.beginPath();
+        points.forEach((p, i) => i === 0 ? ctx.moveTo(xOf(p.hour), yOf(p.idx)) : ctx.lineTo(xOf(p.hour), yOf(p.idx)));
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Oś X (godziny)
+        ctx.fillStyle = '#94a3b8';
+        ctx.textAlign = 'center';
+        for (let i = 0; i < 24; i += 3) {
+          ctx.fillText(`${String(i).padStart(2, '0')}:00`, xOf(i), H - 8);
+        }
+
+        // Pionowa linia wybranej godziny
+        const selX = pad.left + ((state.minutesOfDay / 60) / 23) * plotW;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(selX, pad.top); ctx.lineTo(selX, pad.top + plotH); ctx.stroke();
+        ctx.setLineDash([]);
+
+        chartMeta = { type: 'weather', pad, plotW, plotH, points };
+      } else {
+        // ZAKŁADKA 2: WYSOKOŚĆ OBIEKTÓW (24H)
+        const bodies = [
+          { id: 'sun', name: 'Słońce', color: '#fde047' },
+          { id: 'moon', name: 'Księżyc', color: '#e2e8f0' },
+          { id: 'venus', name: 'Wenus', color: '#f472b6' },
+          { id: 'mars', name: 'Mars', color: '#fb923c' },
+          { id: 'jupiter', name: 'Jowisz', color: '#38bdf8' },
+          { id: 'saturn', name: 'Saturn', color: '#a78bfa' }
+        ];
+
+        legendEl.innerHTML = bodies.map(b =>
+          `<span class="inline-flex items-center gap-1"><span class="w-3 h-0.5" style="background:${b.color}"></span>${b.name}</span>`
+        ).join('');
+
+        const minAlt = -30, maxAlt = 90;
+        const xOf = i => pad.left + (i / 23) * plotW;
+        const yOf = alt => pad.top + plotH - ((alt - minAlt) / (maxAlt - minAlt)) * plotH;
+
+        // Siatka Y
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'right';
+        [-30, 0, 30, 60, 90].forEach(v => {
+          const y = yOf(v);
+          ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + plotW, y); ctx.stroke();
+          ctx.fillText(`${v}°`, pad.left - 6, y + 3);
+        });
+
+        // Linia horyzontu 0°
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.6)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(pad.left, yOf(0)); ctx.lineTo(pad.left + plotW, yOf(0)); ctx.stroke();
+
+        // Obliczenie krzywych dla 24 godzin
+        const [y, m, d] = state.dateStr.split('-').map(Number);
+        const series = bodies.map(b => ({ ...b, alts: [] }));
+
+        for (let hr = 0; hr < 24; hr++) {
+          const dt = new Date(y, m - 1, d, hr, 0, 0);
+          const jd = dateToJD(dt);
+          const lst = getLST(jd, state.location.lon);
+
+          const sPos = calcSun(jd);
+          series[0].alts.push(eqToHoriz(sPos.ra, sPos.dec, state.location.lat, lst).alt);
+          const mPos = calcMoon(jd);
+          series[1].alts.push(eqToHoriz(mPos.ra, mPos.dec, state.location.lat, lst).alt);
+
+          ['venus', 'mars', 'jupiter', 'saturn'].forEach((pid, idx) => {
+            const pEl = PLANET_ELEMENTS.find(pe => pe.id === pid);
+            const pPos = calcPlanet(pEl, jd);
+            series[idx + 2].alts.push(eqToHoriz(pPos.ra, pPos.dec, state.location.lat, lst).alt);
+          });
+        }
+
+        // Rysowanie krzywych
+        series.forEach(s => {
+          ctx.beginPath();
+          s.alts.forEach((alt, i) => {
+            const clamped = Math.max(minAlt, Math.min(maxAlt, alt));
+            if (i === 0) ctx.moveTo(xOf(i), yOf(clamped));
+            else ctx.lineTo(xOf(i), yOf(clamped));
+          });
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        });
+
+        // Oś X
+        ctx.fillStyle = '#94a3b8';
+        ctx.textAlign = 'center';
+        for (let i = 0; i < 24; i += 3) {
+          ctx.fillText(`${String(i).padStart(2, '0')}:00`, xOf(i), H - 8);
+        }
+
+        // Pionowa linia wybranej godziny
+        const selX = pad.left + ((state.minutesOfDay / 60) / 23) * plotW;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(selX, pad.top); ctx.lineTo(selX, pad.top + plotH); ctx.stroke();
+        ctx.setLineDash([]);
+
+        chartMeta = { type: 'altitude', pad, plotW, plotH, series };
+      }
+    }
+
+    /* =========================================================================
+       9. TABELA OBIEKTÓW Z FILTRAMI I SORTOWANIEM
+       ========================================================================= */
+    function renderTable() {
+      const { category, visibility, maxMag, search } = state.filters;
+      const q = search.trim().toLowerCase();
+
+      let filtered = state.objects.filter(o => {
+        if (category !== 'all' && o.category !== category) return false;
+        if (visibility === 'above' && !o.visible) return false;
+        if (o.mag > maxMag) return false;
+        if (q && !o.name.toLowerCase().includes(q) && !o.constellation.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const { key, dir } = state.sort;
+      filtered.sort((a, b) => {
+        let va = a[key], vb = b[key];
+        if (typeof va === 'string') {
+          return dir === 'asc' ? va.localeCompare(vb, 'pl') : vb.localeCompare(va, 'pl');
+        }
+        return dir === 'asc' ? (va - vb) : (vb - va);
+      });
+
+      document.getElementById('table-count').textContent = `Obiektów: ${filtered.length} / ${state.objects.length}`;
+
+      const tbody = document.getElementById('objects-tbody');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Brak obiektów spełniających wybrane kryteria filtrów.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(o => {
+        const isSel = o.id === state.selectedId;
+        const rowCls = isSel ? 'bg-sky-500/20' : 'hover:bg-slate-800/60';
+        const visHtml = o.visible
+          ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold">Widoczny</span>`
+          : `<span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Pod horyzontem</span>`;
+
+        return `
+          <tr data-id="${o.id}" class="${rowCls} cursor-pointer transition">
+            <td class="px-3 py-2 font-semibold text-slate-100 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background:${o.color}"></span>
+              ${o.name}
+            </td>
+            <td class="px-3 py-2 text-slate-300">${o.categoryLabel}</td>
+            <td class="px-3 py-2 text-slate-400">${o.constellation}</td>
+            <td class="px-3 py-2 font-mono-astro text-amber-300">${o.mag.toFixed(2)}</td>
+            <td class="px-3 py-2 font-mono-astro ${o.alt > 0 ? 'text-sky-300 font-semibold' : 'text-slate-500'}">${o.alt.toFixed(1)}°</td>
+            <td class="px-3 py-2 font-mono-astro text-slate-300">${o.az.toFixed(1)}° (${azToCompass(o.az)})</td>
+            <td class="px-3 py-2">${visHtml}</td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('tr[data-id]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          state.selectedId = tr.dataset.id;
+          updateAllViews();
+          document.getElementById('sky-canvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      });
+
+      // Aktualizacja strzałek sortowania
+      document.querySelectorAll('th.sortable').forEach(th => {
+        const ind = th.querySelector('.sort-ind');
+        ind.textContent = th.dataset.sort === state.sort.key ? (state.sort.dir === 'asc' ? '▲' : '▼') : '';
+      });
+    }
+
+    function updateAllViews() {
+      const { jd, lst, moon } = computeSkyObjects();
+      drawSkyMap(jd, lst);
+      renderInspector();
+      renderMeteoPanel();
+      renderSunPanel(moon);
+      renderISSPanel();
+      drawMainChart();
+      renderTable();
+    }
+
+    /* =========================================================================
+       10. ZDARZENIA INTERFEJSU
+       ========================================================================= */
+    function initEvents() {
+      // Data i godzina
+      const dateInput = document.getElementById('date-input');
+      dateInput.value = state.dateStr;
+      dateInput.addEventListener('change', () => {
+        if (dateInput.value) {
+          state.dateStr = dateInput.value;
+          fetchAllAPIs();
+        }
+      });
+
+      const timeSlider = document.getElementById('time-slider');
+      const timeDisplay = document.getElementById('time-display');
+      const syncTimeLabel = () => {
+        const hh = String(Math.floor(state.minutesOfDay / 60)).padStart(2, '0');
+        const mm = String(state.minutesOfDay % 60).padStart(2, '0');
+        timeDisplay.textContent = `${hh}:${mm}`;
+      };
+      syncTimeLabel();
+
+      timeSlider.addEventListener('input', () => {
+        state.minutesOfDay = Number(timeSlider.value);
+        syncTimeLabel();
+        updateAllViews();
+      });
+
+      document.getElementById('btn-now').addEventListener('click', () => {
+        const now = new Date();
+        state.dateStr = now.toISOString().slice(0, 10);
+        dateInput.value = state.dateStr;
+        state.minutesOfDay = now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5;
+        timeSlider.value = state.minutesOfDay;
+        syncTimeLabel();
+        fetchAllAPIs();
+      });
+
+      const btnPlay = document.getElementById('btn-play');
+      btnPlay.addEventListener('click', () => {
+        state.playing = !state.playing;
+        btnPlay.textContent = state.playing ? '⏸ Pauza' : '▶ Play';
+        if (state.playing) {
+          state.playTimer = setInterval(() => {
+            state.minutesOfDay = (state.minutesOfDay + 10) % 1440;
+            timeSlider.value = state.minutesOfDay;
+            syncTimeLabel();
+            updateAllViews();
+          }, 120);
+        } else {
+          clearInterval(state.playTimer);
+        }
+      });
+
+      // Wyszukiwarka miast
+      const cityInput = document.getElementById('city-search');
+      cityInput.addEventListener('input', () => {
+        clearTimeout(searchTimeout);
+        searchTimeout = setTimeout(() => searchCity(cityInput.value), 350);
+      });
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#city-search') && !e.target.closest('#search-results')) {
+          document.getElementById('search-results').classList.add('hidden');
+        }
+      });
+
+      // Presety lokalizacji
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = PRESETS[btn.dataset.preset];
+          if (p) setLocation(p.name, p.lat, p.lon);
+        });
+      });
+
+      // GPS
+      document.getElementById('btn-gps').addEventListener('click', () => {
+        if (!navigator.geolocation) {
+          state.apiErrors['Geolokalizacja'] = 'Twoja przeglądarka nie obsługuje geolokalizacji GPS.';
+          renderErrorBanner();
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          pos => setLocation('Moja lokalizacja (GPS)', pos.coords.latitude, pos.coords.longitude),
+          err => {
+            state.apiErrors['Geolokalizacja'] = `Nie udało się pobrać pozycji GPS (${err.message}).`;
+            renderErrorBanner();
+          },
+          { timeout: 8000 }
+        );
+      });
+
+      // Symulacja błędu API i Ponów
+      const btnSim = document.getElementById('btn-sim-error');
+      btnSim.addEventListener('click', () => {
+        state.simulateError = !state.simulateError;
+        btnSim.textContent = state.simulateError ? 'Wyłącz błąd API' : 'Symuluj błąd API';
+        fetchAllAPIs();
+      });
+
+      document.getElementById('btn-retry-api').addEventListener('click', () => {
+        state.simulateError = false;
+        btnSim.textContent = 'Symuluj błąd API';
+        fetchAllAPIs();
+      });
+
+      document.getElementById('btn-refresh-iss').addEventListener('click', refreshISSOnly);
+
+      // Przełączniki warstw mapy
+      ['layer-constellations', 'layer-labels', 'layer-grid', 'layer-messier', 'layer-ecliptic', 'layer-clouds']
+        .forEach(id => document.getElementById(id).addEventListener('change', updateAllViews));
+
+      // Interakcja z Canvasem Mapy Nieba
+      const skyCanvas = document.getElementById('sky-canvas');
+      const findNearestTarget = (evt) => {
+        const rect = skyCanvas.getBoundingClientRect();
+        const mx = evt.clientX - rect.left;
+        const my = evt.clientY - rect.top;
+        let best = null, bestD = Infinity;
+        for (const t of skyHitTargets) {
+          const d = Math.hypot(t.x - mx, t.y - my);
+          if (d <= t.r && d < bestD) { best = t; bestD = d; }
+        }
+        return best ? best.id : null;
+      };
+
+      skyCanvas.addEventListener('mousemove', (e) => {
+        const hit = findNearestTarget(e);
+        if (hit !== state.hoveredId) {
+          state.hoveredId = hit;
+          const { jd, lst } = computeSkyObjects();
+          drawSkyMap(jd, lst);
+          renderInspector();
+        }
+      });
+
+      skyCanvas.addEventListener('mouseleave', () => {
+        if (state.hoveredId !== null) {
+          state.hoveredId = null;
+          const { jd, lst } = computeSkyObjects();
+          drawSkyMap(jd, lst);
+          renderInspector();
+        }
+      });
+
+      skyCanvas.addEventListener('click', (e) => {
+        const hit = findNearestTarget(e);
+        if (hit) {
+          state.selectedId = hit;
+          updateAllViews();
+        }
+      });
+
+      // Zakładki wykresów
+      const tabW = document.getElementById('tab-chart-weather');
+      const tabA = document.getElementById('tab-chart-altitude');
+      const setChartTab = (tab) => {
+        state.activeChartTab = tab;
+        const activeCls = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-sky-500/20 border border-sky-400/50 text-sky-200 transition cursor-pointer';
+        const idleCls = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-900/70 border border-slate-700/80 text-slate-400 hover:text-slate-200 transition cursor-pointer';
+        tabW.className = tab === 'weather' ? activeCls : idleCls;
+        tabA.className = tab === 'altitude' ? activeCls : idleCls;
+        drawMainChart();
+      };
+      tabW.addEventListener('click', () => setChartTab('weather'));
+      tabA.addEventListener('click', () => setChartTab('altitude'));
+
+      // Tooltip na wykresie
+      const chartCanvas = document.getElementById('main-chart');
+      const tooltip = document.getElementById('chart-tooltip');
+      chartCanvas.addEventListener('mousemove', (e) => {
+        if (!chartMeta) { tooltip.classList.add('hidden'); return; }
+        const rect = chartCanvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const relX = (mx - chartMeta.pad.left) / chartMeta.plotW;
+        if (relX < 0 || relX > 1) { tooltip.classList.add('hidden'); return; }
+
+        const hr = Math.max(0, Math.min(23, Math.round(relX * 23)));
+        if (chartMeta.type === 'weather') {
+          const p = chartMeta.points[hr];
+          tooltip.innerHTML = `
+            <div class="font-mono-astro font-bold text-sky-300 mb-1">${String(hr).padStart(2, '0')}:00</div>
+            <div class="text-slate-200">Indeks warunków: <strong>${p.idx}%</strong></div>
+            <div class="text-slate-300">Zachmurzenie: <strong>${p.cloud}%</strong> (niskie: ${p.low}%)</div>
+            <div class="text-slate-400">Temperatura: ${p.temp.toFixed(1)}°C</div>
+          `;
+        } else {
+          tooltip.innerHTML = `
+            <div class="font-mono-astro font-bold text-sky-300 mb-1">${String(hr).padStart(2, '0')}:00 — Wysokość (Alt)</div>
+            ${chartMeta.series.map(s => `<div class="flex justify-between gap-3"><span style="color:${s.color}">${s.name}</span><span class="font-mono-astro">${s.alts[hr].toFixed(1)}°</span></div>`).join('')}
+          `;
+        }
+        tooltip.classList.remove('hidden');
+        const leftPos = Math.min(rect.width - 190, Math.max(8, mx + 12));
+        tooltip.style.left = `${leftPos}px`;
+        tooltip.style.top = `12px`;
+      });
+      chartCanvas.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
+
+      // Filtry tabeli
+      document.getElementById('filter-category').addEventListener('change', (e) => {
+        state.filters.category = e.target.value;
+        renderTable();
+      });
+      document.getElementById('filter-visibility').addEventListener('change', (e) => {
+        state.filters.visibility = e.target.value;
+        renderTable();
+      });
+      document.getElementById('filter-mag').addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        state.filters.maxMag = val;
+        const desc = val <= 3 ? 'Gołe oko / miasto' : val <= 6 ? 'Ciemne niebo' : 'Lornetka';
+        document.getElementById('mag-label').textContent = `≤ ${val.toFixed(1)} mag (${desc})`;
+        renderTable();
+      });
+      document.getElementById('filter-search').addEventListener('input', (e) => {
+        state.filters.search = e.target.value;
+        renderTable();
+      });
+      document.getElementById('btn-reset-filters').addEventListener('click', () => {
+        state.filters = { category: 'all', visibility: 'above', maxMag: 9.0, search: '' };
+        document.getElementById('filter-category').value = 'all';
+        document.getElementById('filter-visibility').value = 'above';
+        document.getElementById('filter-mag').value = 9;
+        document.getElementById('mag-label').textContent = '≤ 9.0 mag (Lornetka)';
+        document.getElementById('filter-search').value = '';
+        renderTable();
+      });
+
+      // Sortowanie tabeli
+      document.querySelectorAll('th.sortable').forEach(th => {
+        th.addEventListener('click', () => {
+          const k = th.dataset.sort;
+          if (state.sort.key === k) {
+            state.sort.dir = state.sort.dir === 'asc' ? 'desc' : 'asc';
+          } else {
+            state.sort.key = k;
+            state.sort.dir = (k === 'name' || k === 'categoryLabel' || k === 'constellation') ? 'asc' : 'desc';
+          }
+          renderTable();
+        });
+      });
+
+      // Responsywne przerysowanie Canvasów przy zmianie rozmiaru okna
+      window.addEventListener('resize', () => {
+        const { jd, lst } = computeSkyObjects();
+        drawSkyMap(jd, lst);
+        drawMainChart();
+      });
+    }
+
+    // Start aplikacji
+    window.addEventListener('DOMContentLoaded', () => {
+      initEvents();
+      fetchAllAPIs();
+    });
+  </script>
+</body>
+</html>
